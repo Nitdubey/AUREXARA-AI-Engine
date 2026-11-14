@@ -12,15 +12,23 @@ import express from 'express';
 import cors from 'cors';
 import { AurexaraClient } from '@aurexara/engine';
 
-const app = express();
+const app: express.Express = express();
 const PORT = process.env['PORT'] || 8080;
 
-// ── CORS: Allow jobmatchai.in and localhost ──
+// ── CORS: Allow AureScout, legacy JobMatchAI, localhost, and optional env list ──
+const extraOrigins = (process.env['CORS_ALLOWED_ORIGINS'] || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
 const ALLOWED_ORIGINS = [
+  'https://aurescout.com',
+  'https://www.aurescout.com',
   'https://jobmatchai.in',
   'https://www.jobmatchai.in',
   'http://localhost:3000',
   'http://localhost:3001',
+  ...extraOrigins,
 ];
 
 app.use(cors({
@@ -92,6 +100,10 @@ app.get('/', (_req, res) => {
     endpoints: 18,
     docs: 'https://api.aurexara.ai/v1/health',
   });
+});
+
+app.get('/healthz', (_req, res) => {
+  res.status(200).json({ status: 'ok', service: 'aurexara-engine', uptime: process.uptime() });
 });
 
 app.get('/v1/health', authMiddleware, async (_req, res) => {
@@ -481,8 +493,16 @@ app.post('/v1/tools/chat', authMiddleware, async (req, res) => {
 
 // 18. Cost Stats (for monitoring)
 app.get('/v1/stats', authMiddleware, (_req, res) => {
-  const costs = engine.costs.getSummary();
-  res.json({ success: true, costs });
+  const costs = engine.costs;
+  res.json({
+    success: true,
+    costs: {
+      totalSpendUsd: costs.getTotalSpend(),
+      byProvider: Object.fromEntries(costs.getSpendByProvider()),
+      byModel: Object.fromEntries(costs.getSpendByModel()),
+      requestCount: costs.getRecords().length,
+    },
+  });
 });
 
 // ── Start Server ──
