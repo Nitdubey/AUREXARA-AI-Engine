@@ -477,7 +477,7 @@ app.post('/v1/tools/chat', authMiddleware, async (req, res) => {
     const { messages } = req.body as { messages: Array<{ role: string; content: string }> };
     if (!messages || !Array.isArray(messages)) { res.status(400).json({ error: 'messages array is required' }); return; }
 
-    const systemMsg = { role: 'system' as const, content: 'You are a helpful AI career assistant for JobMatchAI. Help users with career advice, resume tips, interview preparation, and job search strategies.' };
+    const systemMsg = { role: 'system' as const, content: 'You are a helpful AI career assistant for AureScout. Help users with career advice, resume tips, interview preparation, and job search strategies.' };
     const chatMessages = [systemMsg, ...messages.map(m => ({
       role: (m.role === 'user' ? 'user' : m.role === 'assistant' ? 'assistant' : 'system') as 'user' | 'assistant' | 'system',
       content: String(m.content)
@@ -489,6 +489,75 @@ app.post('/v1/tools/chat', authMiddleware, async (req, res) => {
 
     res.json({ success: true, response: result.content, model: result.model, cost: result.cost });
   } catch (e) { res.status(500).json({ error: String(e) }); }
+});
+
+// 17b. AureScout Gateway Compatibility Adapter (POST /api/ai/complete)
+app.post('/api/ai/complete', authMiddleware, async (req, res) => {
+  try {
+    const { messages, taskType, temperature, maxTokens } = req.body as {
+      messages?: Array<{ role: string; content: string }>;
+      taskType?: string;
+      temperature?: number;
+      maxTokens?: number;
+    };
+    if (!messages || !Array.isArray(messages) || messages.length === 0) {
+      res.status(400).json({ error: 'messages array is required' });
+      return;
+    }
+
+    const mappedMessages = messages.map((m) => ({
+      role: (m.role === 'system' ? 'system' : m.role === 'assistant' ? 'assistant' : 'user') as
+        | 'system'
+        | 'user'
+        | 'assistant',
+      content: String(m.content || ''),
+    }));
+
+    const ALLOWED_TASK_TYPES = new Set([
+      'fast',
+      'reasoning',
+      'classification',
+      'generation',
+      'coding',
+      'embedding',
+      'extraction',
+      'writing',
+      'conversation',
+      'sprinter',
+    ] as const);
+    type AllowedTaskType =
+      | 'fast'
+      | 'reasoning'
+      | 'classification'
+      | 'generation'
+      | 'coding'
+      | 'embedding'
+      | 'extraction'
+      | 'writing'
+      | 'conversation'
+      | 'sprinter';
+    const resolvedTaskType: AllowedTaskType =
+      taskType && ALLOWED_TASK_TYPES.has(taskType as AllowedTaskType)
+        ? (taskType as AllowedTaskType)
+        : 'writing';
+
+    const result = await engine.models.complete({
+      messages: mappedMessages,
+      model: 'auto',
+      routingHints: { taskType: resolvedTaskType },
+      temperature: typeof temperature === 'number' ? temperature : 0.3,
+      maxTokens: typeof maxTokens === 'number' ? maxTokens : 2048,
+    });
+
+    res.json({
+      success: true,
+      content: result.content,
+      model: result.model,
+      cost: result.cost,
+    });
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
 });
 
 // 18. Cost Stats (for monitoring)
